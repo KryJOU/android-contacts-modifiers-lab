@@ -8,6 +8,7 @@ import android.view.View;
 import android.widget.Toast;
 
 import androidx.annotation.IdRes;
+import androidx.annotation.OptIn;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
@@ -15,6 +16,7 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.badge.BadgeDrawable;
 import com.google.android.material.badge.BadgeUtils;
+import com.google.android.material.badge.ExperimentalBadgeUtils;
 
 import java.util.HashMap;
 import java.util.List;
@@ -26,12 +28,12 @@ import ru.yandex.practicum.contacts.R;
 import ru.yandex.practicum.contacts.databinding.ActivityMainBinding;
 import ru.yandex.practicum.contacts.model.ContactType;
 import ru.yandex.practicum.contacts.presentation.filter.FilterContactTypeDialogFragment;
-import ru.yandex.practicum.contacts.presentation.sort.SortDialogFragment;
 import ru.yandex.practicum.contacts.presentation.main.model.MenuClick;
-import ru.yandex.practicum.contacts.presentation.sort.model.SortType;
+import ru.yandex.practicum.contacts.presentation.sort.SortDialogFragment;
 import ru.yandex.practicum.contacts.ui.widget.DividerItemDecoration;
 import ru.yandex.practicum.contacts.utils.widget.EditTextUtils;
 
+@OptIn(markerClass = ExperimentalBadgeUtils.class)
 @SuppressLint("UnsafeExperimentalUsageError")
 public class MainActivity extends AppCompatActivity {
 
@@ -41,22 +43,24 @@ public class MainActivity extends AppCompatActivity {
     private ActivityMainBinding binding;
     private MainViewModel viewModel;
     private ContactAdapter adapter;
-
     private final Map<Integer, BadgeDrawable> badges = new HashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-
         binding = ActivityMainBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+
         setSupportActionBar(binding.toolbar);
         binding.toolbar.setTitleTextAppearance(this, R.style.Toolbar_Title);
 
         adapter = new ContactAdapter();
         binding.recycler.setAdapter(adapter);
-
-        final DividerItemDecoration decoration = new DividerItemDecoration(this, R.drawable.item_decoration_72dp, DividerItemDecoration.VERTICAL);
+        final DividerItemDecoration decoration = new DividerItemDecoration(
+                this,
+                R.drawable.item_decoration_72dp,
+                DividerItemDecoration.VERTICAL
+        );
         binding.recycler.addItemDecoration(decoration);
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
@@ -64,19 +68,30 @@ public class MainActivity extends AppCompatActivity {
         viewModel.getUiStateLiveDate().observe(this, this::updateUiState);
 
         createBadges();
-        EditTextUtils.addTextListener(binding.searchLayout.searchText, query -> viewModel.updateSearchText(query.toString()));
+
+        EditTextUtils.addTextListener(binding.searchLayout.searchText, query ->
+                viewModel.updateSearchText(query.toString())
+        );
         EditTextUtils.debounce(binding.searchLayout.searchText, query -> viewModel.search());
         binding.searchLayout.resetButton.setOnClickListener(view -> clearSearch());
 
-        getSupportFragmentManager().setFragmentResultListener(SortDialogFragment.REQUEST_KEY, this, (requestKey, result) -> {
-            final String newSortType = SortDialogFragment.from(result);
-            viewModel.updateSortType(newSortType);
-        });
+        getSupportFragmentManager().setFragmentResultListener(
+                SortDialogFragment.REQUEST_KEY,
+                this,
+                (requestKey, result) -> {
+                    final String newSortType = SortDialogFragment.from(result);
+                    viewModel.updateSortType(newSortType);
+                }
+        );
 
-        getSupportFragmentManager().setFragmentResultListener(FilterContactTypeDialogFragment.REQUEST_KEY, this, (requestKey, result) -> {
-            final Set<ContactType> newFilterContactTypes = FilterContactTypeDialogFragment.from(result);
-            viewModel.updateFilterContactTypes(newFilterContactTypes);
-        });
+        getSupportFragmentManager().setFragmentResultListener(
+                FilterContactTypeDialogFragment.REQUEST_KEY,
+                this,
+                (requestKey, result) -> {
+                    final Set<ContactType> newFilterContactTypes = FilterContactTypeDialogFragment.from(result);
+                    viewModel.updateFilterContactTypes(newFilterContactTypes);
+                }
+        );
     }
 
     @Override
@@ -101,7 +116,6 @@ public class MainActivity extends AppCompatActivity {
             viewModel.onMenuClick(MenuClick.SEARCH);
             return true;
         }
-
         return super.onOptionsItemSelected(item);
     }
 
@@ -113,6 +127,7 @@ public class MainActivity extends AppCompatActivity {
         FilterContactTypeDialogFragment.newInstance(contactTypes).show(getSupportFragmentManager(), FILTER_TAG);
     }
 
+    @SuppressLint("MissingSuperCall")
     @Override
     public void onBackPressed() {
         viewModel.onBackPressed();
@@ -130,27 +145,31 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateUiState(MainUiState uiState) {
-        final Boolean finishActivity = uiState.actions.finishActivity.data;
+        final Boolean finishActivity = uiState.getActions().finishActivity.data;
         if (finishActivity != null && finishActivity) {
             finish();
             return;
         }
-        binding.searchLayout.getRoot().setVisibility(uiState.searchVisibility ? View.VISIBLE : View.GONE);
-        binding.searchLayout.resetButton.setVisibility(uiState.resetSearchButtonVisibility ? View.VISIBLE : View.GONE);
-        if (uiState.actions.showSortTypeDialog.data != null) {
-            showSortDialog(uiState.actions.showSortTypeDialog.data);
+
+        binding.searchLayout.getRoot().setVisibility(uiState.isSearchVisibility() ? View.VISIBLE : View.GONE);
+        binding.searchLayout.resetButton.setVisibility(uiState.isResetSearchButtonVisibility() ? View.VISIBLE : View.GONE);
+
+        if (uiState.getActions().showSortTypeDialog.data != null) {
+            showSortDialog(uiState.getActions().showSortTypeDialog.data);
         }
-        final Set<ContactType> filterContactTypes = uiState.actions.showFilterContactTypeDialog.data;
+
+        final Set<ContactType> filterContactTypes = uiState.getActions().showFilterContactTypeDialog.data;
         if (filterContactTypes != null && filterContactTypes.size() > 0) {
             showFilterContactTypeDialog(filterContactTypes);
         }
+
         updateBadges(uiState);
     }
 
     private void updateBadges(MainUiState uiState) {
-        updateBadge(uiState.menuBadges.sort, R.id.menu_sort);
-        updateBadge(uiState.menuBadges.filter, R.id.menu_filter);
-        updateBadge(uiState.menuBadges.search, R.id.menu_search);
+        updateBadge(uiState.getMenuBadges().sort, R.id.menu_sort);
+        updateBadge(uiState.getMenuBadges().filter, R.id.menu_filter);
+        updateBadge(uiState.getMenuBadges().search, R.id.menu_search);
     }
 
     private void updateBadge(MainUiState.MenuBadge badge, @IdRes int menuItemId) {
@@ -173,7 +192,7 @@ public class MainActivity extends AppCompatActivity {
         badges.put(R.id.menu_search, createBadge());
     }
 
-    private void attachBadges(){
+    private void attachBadges() {
         for (Map.Entry<Integer, BadgeDrawable> entry : badges.entrySet()) {
             BadgeUtils.attachBadgeDrawable(entry.getValue(), binding.toolbar, entry.getKey());
         }
